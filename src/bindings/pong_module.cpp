@@ -16,10 +16,15 @@ PYBIND11_MODULE(pong_module, m) {
     py::class_<pong::StepResult>(m, "StepResult")
         .def_readonly("ball_x", &pong::StepResult::ball_x)
         .def_readonly("ball_y", &pong::StepResult::ball_y)
+        .def_readonly("ball_x_vel", &pong::StepResult::ball_x_vel)
+        .def_readonly("ball_y_vel", &pong::StepResult::ball_y_vel)
         .def_readonly("player_one_x", &pong::StepResult::player_one_x)
         .def_readonly("player_one_y", &pong::StepResult::player_one_y)
+        .def_readonly("player_one_y_vel", &pong::StepResult::player_one_y_vel)
         .def_readonly("player_two_x", &pong::StepResult::player_two_x)
         .def_readonly("player_two_y", &pong::StepResult::player_two_y)
+        .def_readonly("player_two_y_vel", &pong::StepResult::player_two_y_vel)
+        .def_readonly("ball_contact", &pong::StepResult::ball_contact)
         .def_readonly("winner", &pong::StepResult::winner)
         .def_readonly("game_over", &pong::StepResult::game_over);
 

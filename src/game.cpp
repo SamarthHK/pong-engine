@@ -40,17 +40,38 @@ namespace pong {
             reset();
         }
 
+        const float previous_ball_x_vel = ball.x_vel;
+        const float previous_ball_y_vel = ball.y_vel;
+
         move_player(player_one, p1_walls, player_one_move,delta_time);
         move_player(player_two, p2_walls, player_two_move,delta_time);
         move_ball(delta_time);
 
+        const float field_midpoint = field.field_width / 2.0f;
+        int ball_contact = 0;
+        const bool x_vel_flipped = previous_ball_x_vel != 0.0f && ball.x_vel != 0.0f &&
+                                  ((previous_ball_x_vel > 0.0f && ball.x_vel < 0.0f) ||
+                                   (previous_ball_x_vel < 0.0f && ball.x_vel > 0.0f));
+        if (x_vel_flipped) {
+            if (ball.x < field_midpoint) {
+                ball_contact = 1;
+            } else if (ball.x > field_midpoint) {
+                ball_contact = 2;
+            }
+        }
+
         return StepResult{
             ball.x,
             ball.y,
+            ball.x_vel,
+            ball.y_vel,
             player_one.x,
             player_one.y,
+            player_one.y_vel,
             player_two.x,
             player_two.y,
+            player_two.y_vel,
+            ball_contact,
             winner,
             game_over
         };

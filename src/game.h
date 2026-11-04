@@ -15,10 +15,15 @@ namespace pong {
     struct StepResult {
         float ball_x = 0;
         float ball_y = 0;
+        float ball_x_vel = 0;
+        float ball_y_vel = 0;
         float player_one_x = 0;
         float player_one_y = 0;
+        float player_one_y_vel = 0;
         float player_two_x = 0;
         float player_two_y = 0;
+        float player_two_y_vel = 0;
+        int ball_contact = 0;
         int winner = 0;
         bool game_over = false;
     };
