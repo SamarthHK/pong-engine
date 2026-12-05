@@ -131,8 +131,10 @@ namespace pong {
         };
 
         float remaining_time = delta_time;
+        int collisions = 0;
+        constexpr int max_collisions_per_step = 128;
 
-        while (remaining_time > 0.0f) {
+        while (remaining_time > 0.0f && collisions < max_collisions_per_step) {
             const float old_ball_x = ball.x;
             const float old_ball_y = ball.y;
             const float next_ball_x = old_ball_x + ball.x_vel * remaining_time;
@@ -156,7 +158,7 @@ namespace pong {
                 if (wall->orientation == WallOrientation::Vertical) {
                     if (ball.x_vel > 0.0f) {
                         float t_hit = (wall->x1 - ball.radius - old_ball_x) / ball.x_vel;
-                        if (t_hit >= -1e-6f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
+                        if (t_hit >= 0.0f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
                             const float y_at_hit = old_ball_y + ball.y_vel * t_hit;
                             if (y_at_hit + ball.radius >= min_y && y_at_hit - ball.radius <= max_y) {
                                 collision_time = t_hit;
@@ -168,7 +170,7 @@ namespace pong {
                     }
                     else if (ball.x_vel < 0.0f) {
                         float t_hit = (wall->x1 + ball.radius - old_ball_x) / ball.x_vel;
-                        if (t_hit >= -1e-6f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
+                        if (t_hit >= 0.0f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
                             const float y_at_hit = old_ball_y + ball.y_vel * t_hit;
                             if (y_at_hit + ball.radius >= min_y && y_at_hit - ball.radius <= max_y) {
                                 collision_time = t_hit;
@@ -182,7 +184,7 @@ namespace pong {
                 else {
                     if (ball.y_vel > 0.0f) {
                         float t_hit = (wall->y1 - ball.radius - old_ball_y) / ball.y_vel;
-                        if (t_hit >= -1e-6f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
+                        if (t_hit >= 0.0f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
                             const float x_at_hit = old_ball_x + ball.x_vel * t_hit;
                             if (x_at_hit + ball.radius >= min_x && x_at_hit - ball.radius <= max_x) {
                                 collision_time = t_hit;
@@ -194,7 +196,7 @@ namespace pong {
                     }
                     else if (ball.y_vel < 0.0f) {
                         float t_hit = (wall->y1 + ball.radius - old_ball_y) / ball.y_vel;
-                        if (t_hit >= -1e-6f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
+                        if (t_hit >= 0.0f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
                             const float x_at_hit = old_ball_x + ball.x_vel * t_hit;
                             if (x_at_hit + ball.radius >= min_x && x_at_hit - ball.radius <= max_x) {
                                 collision_time = t_hit;
@@ -232,8 +234,10 @@ namespace pong {
                 ball.y_vel *= physics.ball_accel;
             }
 
+            ++collisions;
+            const float previous_remaining_time = remaining_time;
             remaining_time -= collision_time;
-            if (remaining_time <= 1e-6f) {
+            if (remaining_time <= 1e-6f || remaining_time >= previous_remaining_time) {
                 return;
             }
         }
