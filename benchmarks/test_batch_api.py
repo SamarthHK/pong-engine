@@ -2,6 +2,7 @@ import unittest
 
 import numpy as np
 import pong_module
+import math
 
 
 class BatchApiTests(unittest.TestCase):
@@ -11,6 +12,8 @@ class BatchApiTests(unittest.TestCase):
         second = pong_module.Game(concurrent_sims=64, seed=42, num_threads=6).step(actions, 0)[0]
         self.assertEqual(first.shape, (64, 13))
         self.assertEqual(np.unique(first, axis=0).shape[0], 64)
+        angles = np.unique(np.round(np.arctan2(first[:, 3], np.abs(first[:, 2])), 7))
+        self.assertEqual(angles.size, 64)
         np.testing.assert_array_equal(first, second)
 
     def test_bad_actions_do_not_step(self):
@@ -48,6 +51,28 @@ class BatchApiTests(unittest.TestCase):
         self.assertEqual(states.shape, (4, 13))
         self.assertTrue(np.all(terminal[:, 12] == 1))
         self.assertTrue(np.all(states[:, 12] == 0))
+
+    def test_top_wall_bounce_changes_angle_by_at_most_ten_degrees(self):
+        for seed in range(1, 100):
+            game = pong_module.Game(ball_radius=1, player_width=2, player_height=1,
+                field_width=10000, field_height=80, player_offset=10,
+                player_accel=0, player_top_speed=1, ball_accel=1.05,
+                ball_vel=10, seed=seed)
+            initial = game.step(pong_module.Move.NONE, pong_module.Move.NONE, 0)
+            if initial.ball_y_vel < 0:
+                break
+        else:
+            self.fail("could not find a seeded upward serve")
+        time_to_wall = (initial.ball_y - 1) / -initial.ball_y_vel
+        bounced = game.step(pong_module.Move.NONE, pong_module.Move.NONE, time_to_wall + 0.001)
+        self.assertGreater(bounced.ball_y_vel, 0)
+        before_speed = math.hypot(initial.ball_x_vel, initial.ball_y_vel)
+        after_speed = math.hypot(bounced.ball_x_vel, bounced.ball_y_vel)
+        self.assertAlmostEqual(after_speed, before_speed * 1.05, delta=0.4)
+        expected = math.atan2(-initial.ball_y_vel, initial.ball_x_vel)
+        actual = math.atan2(bounced.ball_y_vel, bounced.ball_x_vel)
+        difference = abs((actual - expected + math.pi) % (2 * math.pi) - math.pi)
+        self.assertLessEqual(difference, math.radians(10) + 0.002)
 
 
 if __name__ == "__main__":
