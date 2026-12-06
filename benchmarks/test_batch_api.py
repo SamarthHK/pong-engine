@@ -74,6 +74,25 @@ class BatchApiTests(unittest.TestCase):
         difference = abs((actual - expected + math.pi) % (2 * math.pi) - math.pi)
         self.assertLessEqual(difference, math.radians(10) + 0.002)
 
+    def test_paddle_bounce_changes_angle_by_at_most_ten_degrees(self):
+        for seed in range(1, 100):
+            game = pong_module.Game(ball_radius=1, player_width=10, player_height=10000,
+                field_width=200, field_height=10000, player_offset=30,
+                player_accel=0, player_top_speed=1, ball_accel=1,
+                ball_vel=10, seed=seed)
+            initial = game.step(pong_module.Move.NONE, pong_module.Move.NONE, 0)
+            if initial.ball_x_vel < 0:
+                break
+        else:
+            self.fail("could not find a leftward serve")
+        time_to_paddle = (initial.ball_x - 30 - 10 - 1) / -initial.ball_x_vel
+        bounced = game.step(pong_module.Move.NONE, pong_module.Move.NONE, time_to_paddle + 0.001)
+        self.assertGreater(bounced.ball_x_vel, 0)
+        expected = math.atan2(initial.ball_y_vel, -initial.ball_x_vel)
+        actual = math.atan2(bounced.ball_y_vel, bounced.ball_x_vel)
+        difference = abs((actual - expected + math.pi) % (2 * math.pi) - math.pi)
+        self.assertLessEqual(difference, math.radians(10) + 0.002)
+
 
 if __name__ == "__main__":
     unittest.main()
