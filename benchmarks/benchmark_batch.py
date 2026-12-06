@@ -9,7 +9,7 @@ import numpy as np
 import pong_module
 
 ROOT = Path(__file__).resolve().parent
-SIZES = [2**power for power in range(1, 13)]
+SIZES = [2**power for power in range(13)]
 THREADS = [1, 2, 4, 6, 8, 12]
 REPEATS = 31
 
