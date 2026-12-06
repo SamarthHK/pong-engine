@@ -49,10 +49,14 @@ PYBIND11_MODULE(pong_module, m) {
              py::arg("player_two_move"),
              py::arg("delta_time"))
         .def_property_readonly("concurrent_sims", [](const pong::Game& game){ return game.concurrent_sims; })
-        .def("step", [](pong::Game& game, py::array_t<int, py::array::c_style | py::array::forcecast> actions, float dt) {
+        .def("step", [](pong::Game& game, py::array actions, float dt) {
             auto info = actions.request();
             if (info.ndim != 2 || info.shape[0] != game.concurrent_sims || info.shape[1] != 2) throw py::value_error("actions must have shape (concurrent_sims, 2)");
-            std::vector<int> values(static_cast<int*>(info.ptr), static_cast<int*>(info.ptr) + info.size);
+            if (!py::isinstance<py::array_t<std::int8_t>>(actions) && !py::isinstance<py::array_t<std::int64_t>>(actions)) throw py::type_error("actions must use int8 or int64 dtype");
+            if ((info.shape[1] > 0 && info.strides[1] != static_cast<py::ssize_t>(info.itemsize)) || info.strides[0] != 2 * static_cast<py::ssize_t>(info.itemsize)) throw py::value_error("actions must be C-contiguous");
+            std::vector<int> values(info.size);
+            if (info.itemsize == 1) { auto* data = static_cast<std::int8_t*>(info.ptr); std::copy(data, data + info.size, values.begin()); }
+            else { auto* data = static_cast<std::int64_t*>(info.ptr); std::copy(data, data + info.size, values.begin()); }
             pong::Game::BatchResult result;
             { py::gil_scoped_release release; result = game.step(values, dt); }
             auto convert = [](const std::vector<pong::StepResult>& rows) {

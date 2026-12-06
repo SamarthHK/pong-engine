@@ -18,6 +18,10 @@ class BatchApiTests(unittest.TestCase):
         before = game.step(np.zeros((2, 2), dtype=np.int8), 0)[0].copy()
         with self.assertRaises(ValueError):
             game.step(np.zeros((1, 2), dtype=np.int8), .1)
+        with self.assertRaises(TypeError):
+            game.step(np.zeros((2, 2), dtype=np.float32), .1)
+        with self.assertRaises(ValueError):
+            game.step(np.zeros((2, 4), dtype=np.int8)[:, ::2], .1)
         after = game.step(np.zeros((2, 2), dtype=np.int8), 0)[0]
         np.testing.assert_array_equal(before, after)
 

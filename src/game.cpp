@@ -9,10 +9,45 @@
 #include <numbers>
 #include <stdexcept>
 #include <thread>
+#include <queue>
+#include <future>
+#include <functional>
+#include <condition_variable>
+#include <mutex>
 
 using namespace pong::state_files;
 
 namespace pong {
+    namespace {
+        class WorkerPool {
+            std::mutex mutex;
+            std::condition_variable ready;
+            std::queue<std::function<void()>> tasks;
+            bool stopping = false;
+            std::vector<std::thread> workers;
+        public:
+            WorkerPool() {
+                const unsigned count = std::thread::hardware_concurrency() > 1 ? std::thread::hardware_concurrency() - 1 : 1;
+                for (unsigned i = 0; i < count; ++i) workers.emplace_back([this] {
+                    for (;;) {
+                        std::function<void()> task;
+                        { std::unique_lock lock(mutex); ready.wait(lock, [&]{ return stopping || !tasks.empty(); });
+                          if (stopping && tasks.empty()) return; task = std::move(tasks.front()); tasks.pop(); }
+                        task();
+                    }
+                });
+            }
+            ~WorkerPool() { { std::lock_guard lock(mutex); stopping = true; } ready.notify_all(); for(auto& worker:workers) worker.join(); }
+            template<class F> auto submit(F&& f) {
+                using Result = std::invoke_result_t<F>;
+                auto task = std::make_shared<std::packaged_task<Result()>>(std::forward<F>(f));
+                auto future = task->get_future();
+                { std::lock_guard lock(mutex); tasks.emplace([task]{ (*task)(); }); }
+                ready.notify_one(); return future;
+            }
+        };
+        WorkerPool& worker_pool() { static WorkerPool pool; return pool; }
+    }
     Game::Game(int ball_radius, int player_width, int player_height, int field_width, int field_height, int player_offset,
              float player_accel, float player_top_speed, float ball_accel, float ball_vel,
              std::optional<std::uint64_t> seed, unsigned row, unsigned count, int concurrent_sims, int num_threads)
@@ -80,13 +115,14 @@ namespace pong {
         };
         if (workers < 2) run(0, simulations.size());
         else {
-            std::vector<std::thread> pool;
-            for (unsigned w = 0; w < workers; ++w) {
+            std::vector<std::future<void>> jobs;
+            for (unsigned w = 1; w < workers; ++w) {
                 const std::size_t begin = simulations.size() * w / workers;
                 const std::size_t end = simulations.size() * (w + 1) / workers;
-                pool.emplace_back(run, begin, end);
+                jobs.push_back(worker_pool().submit([&, begin, end]{ run(begin, end); }));
             }
-            for (auto& worker : pool) worker.join();
+            run(0, simulations.size() / workers);
+            for (auto& job : jobs) job.get();
         }
         for (std::size_t i = 0; i < terminal.size(); ++i) if (terminal[i]) {
             result.terminal_indices.push_back(static_cast<int>(i));
