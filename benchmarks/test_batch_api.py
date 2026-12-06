@@ -26,6 +26,15 @@ class BatchApiTests(unittest.TestCase):
         state = game.step(pong_module.Move.NONE, pong_module.Move.NONE, 0)
         self.assertTrue(hasattr(state, "ball_x"))
 
+    def test_finished_rows_return_terminal_and_fresh_serve_together(self):
+        game = pong_module.Game(concurrent_sims=4, seed=7, ball_vel=10000)
+        states, indices, terminal = game.step(np.zeros((4, 2), dtype=np.int8), 1)
+        self.assertIsNotNone(indices)
+        self.assertEqual(len(indices), terminal.shape[0])
+        self.assertEqual(states.shape, (4, 13))
+        self.assertTrue(np.all(terminal[:, 12] == 1))
+        self.assertTrue(np.all(states[:, 12] == 0))
+
 
 if __name__ == "__main__":
     unittest.main()
