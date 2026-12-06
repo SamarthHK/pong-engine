@@ -1,0 +1,31 @@
+import unittest
+
+import numpy as np
+import pong_module
+
+
+class BatchApiTests(unittest.TestCase):
+    def test_seeded_starting_states_are_distinct_and_repeatable(self):
+        actions = np.zeros((64, 2), dtype=np.int8)
+        first = pong_module.Game(concurrent_sims=64, seed=42, num_threads=1).step(actions, 0)[0]
+        second = pong_module.Game(concurrent_sims=64, seed=42, num_threads=6).step(actions, 0)[0]
+        self.assertEqual(first.shape, (64, 13))
+        self.assertEqual(np.unique(first, axis=0).shape[0], 64)
+        np.testing.assert_array_equal(first, second)
+
+    def test_bad_actions_do_not_step(self):
+        game = pong_module.Game(concurrent_sims=2, seed=5)
+        before = game.step(np.zeros((2, 2), dtype=np.int8), 0)[0].copy()
+        with self.assertRaises(ValueError):
+            game.step(np.zeros((1, 2), dtype=np.int8), .1)
+        after = game.step(np.zeros((2, 2), dtype=np.int8), 0)[0]
+        np.testing.assert_array_equal(before, after)
+
+    def test_single_game_scalar_api(self):
+        game = pong_module.Game(seed=42)
+        state = game.step(pong_module.Move.NONE, pong_module.Move.NONE, 0)
+        self.assertTrue(hasattr(state, "ball_x"))
+
+
+if __name__ == "__main__":
+    unittest.main()
