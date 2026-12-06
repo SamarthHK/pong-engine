@@ -14,8 +14,8 @@ using namespace pong::state_files;
 namespace pong {
     Game::Game(int ball_radius, int player_width, int player_height, int field_width, int field_height, int player_offset,
              float player_accel, float player_top_speed, float ball_accel, float ball_vel,
-             std::optional<std::uint64_t> seed, unsigned row, unsigned count)
-        : row(row), count(count) {
+             std::optional<std::uint64_t> seed, unsigned row, unsigned count, int concurrent_sims, int num_threads)
+        : row(row), count(count), concurrent_sims(concurrent_sims), num_threads(num_threads) {
         const std::uint64_t value = seed ? *seed : std::random_device{}();
         std::seed_seq source{static_cast<unsigned>(value), static_cast<unsigned>(value >> 32), row};
         random.seed(source);
@@ -37,9 +37,16 @@ namespace pong {
         physics.ball_accel = ball_accel;
 
         reset();
+        if (concurrent_sims > 1) {
+            simulations.reserve(concurrent_sims);
+            for (int i = 0; i < concurrent_sims; ++i)
+                simulations.emplace_back(ball_radius, player_width, player_height, field_width, field_height, player_offset,
+                    player_accel, player_top_speed, ball_accel, ball_vel, value, i, concurrent_sims, 1, 1);
+        }
     };
 
     StepResult Game::step(Move player_one_move, Move player_two_move, float delta_time) {
+        if (is_batch()) throw std::logic_error("Use step(actions, delta_time) for batched games");
         if (game_over) {
             reset();
         }
@@ -47,6 +54,24 @@ namespace pong {
         move_player(player_one, p1_walls, player_one_move, delta_time);
         move_player(player_two, p2_walls, player_two_move, delta_time);
         return state(move_ball(delta_time));
+    }
+
+    Game::BatchResult Game::step(const std::vector<int>& actions, float delta_time) {
+        if (!is_batch() || actions.size() != simulations.size() * 2 || !std::isfinite(delta_time) || delta_time < 0)
+            throw std::invalid_argument("invalid batch actions or delta_time");
+        for (int move : actions) if (move < -1 || move > 1) throw std::invalid_argument("moves must be -1, 0, or 1");
+        BatchResult result;
+        result.states.reserve(simulations.size());
+        for (std::size_t i = 0; i < simulations.size(); ++i) {
+            auto& game = simulations[i];
+            if (game.game_over) {
+                result.terminal_indices.push_back(static_cast<int>(i));
+                result.terminal_states.push_back(game.state(0));
+                game.reset();
+            }
+            result.states.push_back(game.step(static_cast<Move>(actions[2*i]), static_cast<Move>(actions[2*i+1]), delta_time));
+        }
+        return result;
     }
 
     StepResult Game::state(int ball_contact) const {
