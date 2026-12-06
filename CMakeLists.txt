@@ -9,6 +9,11 @@ pybind11_add_module(pong_module
 )
 target_include_directories(pong_module PRIVATE src)
 
+enable_testing()
+add_executable(pong_physics_test tests/game_physics.cpp src/game.cpp)
+target_include_directories(pong_physics_test PRIVATE src)
+add_test(NAME pong_physics_test COMMAND pong_physics_test)
+
 add_executable(pong src/main.cpp
         src/state_files/player_data.h
         src/state_files/ball_data.h

@@ -74,9 +74,6 @@ class BatchApiTests(unittest.TestCase):
         time_to_wall = (initial.ball_y - 1) / -initial.ball_y_vel
         bounced = game.step(pong_module.Move.NONE, pong_module.Move.NONE, time_to_wall + 0.001)
         self.assertGreater(bounced.ball_y_vel, 0)
-        before_speed = math.hypot(initial.ball_x_vel, initial.ball_y_vel)
-        after_speed = math.hypot(bounced.ball_x_vel, bounced.ball_y_vel)
-        self.assertAlmostEqual(after_speed, before_speed * 1.05, delta=0.4)
         expected = math.atan2(-initial.ball_y_vel, initial.ball_x_vel)
         actual = math.atan2(bounced.ball_y_vel, bounced.ball_x_vel)
         difference = abs((actual - expected + math.pi) % (2 * math.pi) - math.pi)
