@@ -25,6 +25,16 @@ class BatchApiTests(unittest.TestCase):
         after = game.step(np.zeros((2, 2), dtype=np.int8), 0)[0]
         np.testing.assert_array_equal(before, after)
 
+    def test_identical_actions_keep_seeded_trajectories_distinct(self):
+        actions = np.zeros((32, 2), dtype=np.int64)
+        serial = pong_module.Game(concurrent_sims=32, seed=712, num_threads=1)
+        parallel = pong_module.Game(concurrent_sims=32, seed=712, num_threads=6)
+        for _ in range(120):
+            a = serial.step(actions, 1 / 60)
+            b = parallel.step(actions, 1 / 60)
+            np.testing.assert_array_equal(a[0], b[0])
+            self.assertEqual(np.unique(a[0], axis=0).shape[0], 32)
+
     def test_single_game_scalar_api(self):
         game = pong_module.Game(seed=42)
         state = game.step(pong_module.Move.NONE, pong_module.Move.NONE, 0)
