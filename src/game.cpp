@@ -65,17 +65,17 @@ namespace pong {
         result.states.resize(simulations.size());
         std::vector<unsigned char> terminal(simulations.size());
         std::vector<StepResult> final_states(simulations.size());
-        const unsigned requested = num_threads > 0 ? static_cast<unsigned>(num_threads) : std::thread::hardware_concurrency();
+        const unsigned requested = num_threads > 0 ? static_cast<unsigned>(num_threads) : (simulations.size() >= 2048 ? 4u : 1u);
         const unsigned workers = std::min<unsigned>(std::max(1u, requested), simulations.size());
         auto run = [&](std::size_t begin, std::size_t end) {
             for (std::size_t i = begin; i < end; ++i) {
                 auto& game = simulations[i];
-                if (game.game_over) {
-                    terminal[i] = 1;
-                    final_states[i] = game.state(0);
-                    game.reset();
-                }
                 result.states[i] = game.step(static_cast<Move>(actions[2*i]), static_cast<Move>(actions[2*i+1]), delta_time);
+                if (result.states[i].game_over) {
+                    terminal[i] = 1;
+                    final_states[i] = result.states[i];
+                    result.states[i] = game.reset();
+                }
             }
         };
         if (workers < 2) run(0, simulations.size());
