@@ -52,8 +52,10 @@ namespace pong {
              float player_accel, float player_top_speed, float ball_accel, float ball_vel,
              std::optional<std::uint64_t> seed, unsigned row, unsigned count, int concurrent_sims, int num_threads)
         : row(row), count(count), concurrent_sims(concurrent_sims), num_threads(num_threads) {
-        if (concurrent_sims < 1 || concurrent_sims > static_cast<int>(serve_slots) || num_threads < 0)
+        if (concurrent_sims < 0 || concurrent_sims > static_cast<int>(serve_slots) || num_threads < 0)
             throw std::invalid_argument("concurrent_sims must be positive and num_threads cannot be negative");
+        const bool requested_batch = concurrent_sims > 0;
+        this->concurrent_sims = std::max(1, concurrent_sims);
         const std::uint64_t value = seed ? *seed : std::random_device{}();
         std::seed_seq source{static_cast<unsigned>(value), static_cast<unsigned>(value >> 32), row};
         random.seed(source);
@@ -75,11 +77,11 @@ namespace pong {
         physics.ball_accel = ball_accel;
 
         reset();
-        if (concurrent_sims > 1) {
-            simulations.reserve(concurrent_sims);
-            for (int i = 0; i < concurrent_sims; ++i)
+        if (requested_batch) {
+            simulations.reserve(this->concurrent_sims);
+            for (int i = 0; i < this->concurrent_sims; ++i)
                 simulations.emplace_back(ball_radius, player_width, player_height, field_width, field_height, player_offset,
-                    player_accel, player_top_speed, ball_accel, ball_vel, value, i, concurrent_sims, 1, 1);
+                    player_accel, player_top_speed, ball_accel, ball_vel, value, i, this->concurrent_sims, 0, 1);
         }
     };
 

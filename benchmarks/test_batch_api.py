@@ -6,6 +6,14 @@ import math
 
 
 class BatchApiTests(unittest.TestCase):
+    def test_explicit_single_sim_uses_array_api(self):
+        game = pong_module.Game(concurrent_sims=1, seed=11)
+        states, indices, terminal = game.step(np.zeros((1, 2), dtype=np.int8), 0)
+        self.assertEqual(game.concurrent_sims, 1)
+        self.assertEqual(states.shape, (1, 13))
+        self.assertIsNone(indices)
+        self.assertEqual(terminal.shape, (0, 13))
+
     def test_seeded_starting_states_are_distinct_and_repeatable(self):
         actions = np.zeros((64, 2), dtype=np.int8)
         first = pong_module.Game(concurrent_sims=64, seed=42, num_threads=1).step(actions, 0)[0]
