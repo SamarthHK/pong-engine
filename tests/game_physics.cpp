@@ -42,9 +42,25 @@ void verify_paddle_bounce() {
     require(angle_difference(std::atan2(result.ball_y_vel, result.ball_x_vel), 0.0f)
         <= std::numbers::pi_v<float> / 18.0f + 1e-4f, "paddle bounce angle exceeds ten degrees");
 }
+
+void verify_shallow_wall_bounce_stays_outward() {
+    for (std::uint64_t seed = 0; seed < 128; ++seed) {
+        pong::Game game(1, 2, 1, 10000, 80, 10, 0.0f, 1.0f, 1.0f, 10.0f, seed, 0, 1);
+        game.ball.x = 5000.0f;
+        game.ball.y = 1.01f;
+        game.ball.x_vel = 10.0f;
+        game.ball.y_vel = -0.001f;
+
+        const auto result = game.step(pong::Move::NONE, pong::Move::NONE, 10.001f);
+        require(result.ball_y_vel > 0.0f, "shallow wall bounce must point away from the wall");
+        require(std::abs(std::hypot(result.ball_x_vel, result.ball_y_vel) - 10.0f) < 1e-4f,
+            "shallow wall bounce must preserve speed");
+    }
+}
 }
 
 int main() {
     verify_top_wall_bounce();
     verify_paddle_bounce();
+    verify_shallow_wall_bounce_stays_outward();
 }
