@@ -102,7 +102,9 @@ namespace pong {
         result.states.resize(simulations.size());
         std::vector<unsigned char> terminal(simulations.size());
         std::vector<StepResult> final_states(simulations.size());
-        const unsigned requested = num_threads > 0 ? static_cast<unsigned>(num_threads) : (simulations.size() >= 2048 ? 4u : 1u);
+        unsigned requested = num_threads > 0 ? static_cast<unsigned>(num_threads) : 1u;
+        if (num_threads == 0 && simulations.size() >= 512) requested = 6;
+        if (num_threads == 0 && simulations.size() >= 4096) requested = 12;
         const unsigned workers = std::min<unsigned>(std::max(1u, requested), simulations.size());
         auto run = [&](std::size_t begin, std::size_t end) {
             for (std::size_t i = begin; i < end; ++i) {
