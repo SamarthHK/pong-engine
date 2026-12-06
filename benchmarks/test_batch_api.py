@@ -14,6 +14,12 @@ class BatchApiTests(unittest.TestCase):
         self.assertIsNone(indices)
         self.assertEqual(terminal.shape, (0, 13))
 
+    def test_none_threads_selects_automatic_worker_count(self):
+        automatic = pong_module.Game(concurrent_sims=2, seed=17, num_threads=None)
+        default = pong_module.Game(concurrent_sims=2, seed=17)
+        actions = np.zeros((2, 2), dtype=np.int8)
+        np.testing.assert_array_equal(automatic.step(actions, 0)[0], default.step(actions, 0)[0])
+
     def test_seeded_starting_states_are_distinct_and_repeatable(self):
         actions = np.zeros((64, 2), dtype=np.int8)
         first = pong_module.Game(concurrent_sims=64, seed=42, num_threads=1).step(actions, 0)[0]
