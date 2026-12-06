@@ -52,6 +52,8 @@ namespace pong {
              float player_accel, float player_top_speed, float ball_accel, float ball_vel,
              std::optional<std::uint64_t> seed, unsigned row, unsigned count, int concurrent_sims, int num_threads)
         : row(row), count(count), concurrent_sims(concurrent_sims), num_threads(num_threads) {
+        if (concurrent_sims < 1 || concurrent_sims > static_cast<int>(serve_slots) || num_threads < 0)
+            throw std::invalid_argument("concurrent_sims must be positive and num_threads cannot be negative");
         const std::uint64_t value = seed ? *seed : std::random_device{}();
         std::seed_seq source{static_cast<unsigned>(value), static_cast<unsigned>(value >> 32), row};
         random.seed(source);

@@ -40,7 +40,7 @@ namespace pong {
         PlayerData player_one, player_two;
         bool game_over = false;
         Game(int ball_radius = 5, int player_width = 10, int player_height = 40, int field_width = 120, int field_height = 80, int player_offset = 30, float player_accel = 3, float player_top_speed = 10, float ball_accel = 1.05, float ball_vel = 10,
-             std::optional<std::uint64_t> seed = {}, unsigned row = 0, unsigned count = 1, int concurrent_sims = 1, int num_threads = 1);
+             std::optional<std::uint64_t> seed = {}, unsigned row = 0, unsigned count = 1, int concurrent_sims = 1, int num_threads = 0);
         StepResult step(Move player_one_move, Move player_two_move, float delta_time);
         struct BatchResult { std::vector<StepResult> states, terminal_states; std::vector<int> terminal_indices; };
         BatchResult step(const std::vector<int>& actions, float delta_time);

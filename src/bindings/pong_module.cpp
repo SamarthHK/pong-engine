@@ -49,6 +49,7 @@ PYBIND11_MODULE(pong_module, m) {
              py::arg("player_two_move"),
              py::arg("delta_time"))
         .def_property_readonly("concurrent_sims", [](const pong::Game& game){ return game.concurrent_sims; })
+        .def_property_readonly("num_threads", [](const pong::Game& game){ return game.num_threads; })
         .def("step", [](pong::Game& game, py::array actions, float dt) {
             auto info = actions.request();
             if (info.ndim != 2 || info.shape[0] != game.concurrent_sims || info.shape[1] != 2) throw py::value_error("actions must have shape (concurrent_sims, 2)");
