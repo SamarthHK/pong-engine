@@ -24,18 +24,26 @@ def measure(size, threads):
         started = time.perf_counter_ns()
         game.step(actions, 1 / 60)
         samples.append((time.perf_counter_ns() - started) / 1_000_000)
-    return statistics.median(samples), float(np.percentile(samples, 95))
+    return samples
 
 
 rows = []
+raw_rows = []
 for size in SIZES:
     for threads in THREADS:
-        median_ms, p95_ms = measure(size, threads)
+        samples = measure(size, threads)
+        raw_rows.extend((size, threads, repeat, elapsed) for repeat, elapsed in enumerate(samples))
+        median_ms = statistics.median(samples)
+        p95_ms = float(np.percentile(samples, 95))
         rows.append((size, threads, median_ms, p95_ms, size * 1000 / median_ms))
 with (ROOT / "batch_timings.csv").open("w", newline="") as stream:
     writer = csv.writer(stream)
     writer.writerow(("batch_size", "threads", "median_ms", "p95_ms", "games_per_second"))
     writer.writerows(rows)
+with (ROOT / "batch_timing_samples.csv").open("w", newline="") as stream:
+    writer = csv.writer(stream)
+    writer.writerow(("batch_size", "threads", "repeat", "elapsed_ms"))
+    writer.writerows(raw_rows)
 
 fig, axes = plt.subplots(1, 2, figsize=(13, 5))
 for threads in THREADS:
@@ -50,6 +58,17 @@ for axis in axes:
     axis.set_xlabel("Concurrent games")
 axes[0].set_ylabel("Milliseconds per step, median (shade to p95)")
 axes[1].set_ylabel("Game steps per second")
+for size in SIZES:
+    points = [row for row in rows if row[0] == size]
+    best = max(row[4] for row in points)
+    fastest_threads = max(points, key=lambda row: row[4])[1]
+    one_thread = next(row[4] for row in points if row[1] == 1)
+    nearest_lower = max((row for row in rows if row[0] < size), key=lambda row: row[0], default=None)
+    previous_best = max((row[4] for row in rows if nearest_lower and row[0] == nearest_lower[0]), default=0)
+    if best <= previous_best:
+        axes[1].annotate("throughput falls", (size, best), xytext=(4, 8), textcoords="offset points", fontsize=7)
+    elif fastest_threads > 1 and best < one_thread * 1.05:
+        axes[1].annotate("more threads stop helping", (size, best), xytext=(4, 8), textcoords="offset points", fontsize=7)
 axes[1].legend()
 fig.tight_layout()
 fig.savefig(ROOT / "batch_performance.png", dpi=160)

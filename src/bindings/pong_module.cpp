@@ -4,11 +4,16 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
+#include <mutex>
+#include <unordered_map>
 #include "game.h"
 
 namespace py = pybind11;
 
 PYBIND11_MODULE(pong_module, m) {
+    m.attr("UP") = 1;
+    m.attr("NONE") = 0;
+    m.attr("DOWN") = -1;
     py::enum_<pong::Move>(m, "Move")
         .value("UP", pong::Move::UP)
         .value("NONE", pong::Move::NONE)
@@ -31,7 +36,15 @@ PYBIND11_MODULE(pong_module, m) {
         .def_readonly("game_over", &pong::StepResult::game_over);
 
     py::class_<pong::Game>(m, "Game")
-        .def(py::init<int, int, int, int, int, int, float, float, float, float, std::optional<std::uint64_t>, unsigned, unsigned, int, int>(),
+        .def(py::init([](int ball_radius, int player_width, int player_height, int field_width, int field_height,
+             int player_offset, float player_accel, float player_top_speed, float ball_accel, float ball_vel,
+             std::optional<std::uint64_t> seed, unsigned row, unsigned count, int concurrent_sims,
+             py::object num_threads) {
+                 const int threads = num_threads.is_none() ? 0 : num_threads.cast<int>();
+                 return std::make_unique<pong::Game>(ball_radius, player_width, player_height, field_width,
+                     field_height, player_offset, player_accel, player_top_speed, ball_accel, ball_vel,
+                     seed, row, count, concurrent_sims, threads);
+             }),
              py::arg("ball_radius") = 10,
              py::arg("player_width") = 10,
              py::arg("player_height") = 100,
@@ -43,7 +56,7 @@ PYBIND11_MODULE(pong_module, m) {
              py::arg("ball_accel") = 1.05f,
              py::arg("ball_vel") = 170.0f,
              py::arg("seed") = py::none(), py::arg("row") = 0, py::arg("count") = 1,
-             py::arg("concurrent_sims") = 0, py::arg("num_threads") = 0)
+             py::arg("concurrent_sims") = 1, py::arg("num_threads") = 0)
         .def("step", static_cast<pong::StepResult (pong::Game::*)(pong::Move,pong::Move,float)>(&pong::Game::step),
              py::arg("player_one_move"),
              py::arg("player_two_move"),
@@ -51,13 +64,20 @@ PYBIND11_MODULE(pong_module, m) {
         .def_property_readonly("concurrent_sims", [](const pong::Game& game){ return game.concurrent_sims; })
         .def_property_readonly("num_threads", [](const pong::Game& game){ return game.num_threads; })
         .def("step", [](pong::Game& game, py::array actions, float dt) {
+            if (!game.is_batch()) throw py::value_error("array stepping requires a batch");
             auto info = actions.request();
             if (info.ndim != 2 || info.shape[0] != game.concurrent_sims || info.shape[1] != 2) throw py::value_error("actions must have shape (concurrent_sims, 2)");
             if (!py::isinstance<py::array_t<std::int8_t>>(actions) && !py::isinstance<py::array_t<std::int64_t>>(actions)) throw py::type_error("actions must use int8 or int64 dtype");
             if ((info.shape[1] > 0 && info.strides[1] != static_cast<py::ssize_t>(info.itemsize)) || info.strides[0] != 2 * static_cast<py::ssize_t>(info.itemsize)) throw py::value_error("actions must be C-contiguous");
             std::vector<int> values(info.size);
             if (info.itemsize == 1) { auto* data = static_cast<std::int8_t*>(info.ptr); std::copy(data, data + info.size, values.begin()); }
-            else { auto* data = static_cast<std::int64_t*>(info.ptr); std::copy(data, data + info.size, values.begin()); }
+            else { auto* data = static_cast<std::int64_t*>(info.ptr); for (py::ssize_t i=0;i<info.size;++i) { if (data[i] < -1 || data[i] > 1) throw py::value_error("moves must be -1, 0, or 1"); values[i]=static_cast<int>(data[i]); } }
+            static std::mutex guards_mutex;
+            static std::unordered_map<pong::Game*, std::shared_ptr<std::mutex>> guards;
+            std::shared_ptr<std::mutex> guard;
+            { std::lock_guard lock(guards_mutex); auto& entry=guards[&game]; if(!entry) entry=std::make_shared<std::mutex>(); guard=entry; }
+            std::unique_lock object_lock(*guard, std::try_to_lock);
+            if (!object_lock.owns_lock()) throw std::runtime_error("overlapping step calls on one Game are not allowed");
             pong::Game::BatchResult result;
             { py::gil_scoped_release release; result = game.step(values, dt); }
             auto convert = [](const std::vector<pong::StepResult>& rows) {

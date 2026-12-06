@@ -36,6 +36,20 @@ class BatchApiTests(unittest.TestCase):
         after = game.step(np.zeros((2, 2), dtype=np.int8), 0)[0]
         np.testing.assert_array_equal(before, after)
 
+    def test_rejects_out_of_range_int64_without_advancing(self):
+        game = pong_module.Game(concurrent_sims=2, seed=91)
+        untouched = pong_module.Game(concurrent_sims=2, seed=91)
+        bad_actions = np.array([[0, 0], [0, 2**32]], dtype=np.int64)
+        with self.assertRaises(ValueError):
+            game.step(bad_actions, 1 / 60)
+        zeros = np.zeros((2, 2), dtype=np.int8)
+        np.testing.assert_array_equal(game.step(zeros, 1 / 60)[0], untouched.step(zeros, 1 / 60)[0])
+
+    def test_batch_requires_positive_normal_launch_speed(self):
+        for speed in (0.0, -1.0, float("nan"), float("inf"), 1e-40):
+            with self.subTest(speed=speed), self.assertRaises(ValueError):
+                pong_module.Game(concurrent_sims=2, ball_vel=speed)
+
     def test_identical_actions_keep_seeded_trajectories_distinct(self):
         actions = np.zeros((32, 2), dtype=np.int64)
         serial = pong_module.Game(concurrent_sims=32, seed=712, num_threads=1)

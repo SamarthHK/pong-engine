@@ -54,6 +54,8 @@ namespace pong {
         : row(row), count(count), concurrent_sims(concurrent_sims), num_threads(num_threads) {
         if (concurrent_sims < 0 || concurrent_sims > static_cast<int>(serve_slots) || num_threads < 0)
             throw std::invalid_argument("concurrent_sims must be positive and num_threads cannot be negative");
+        if (concurrent_sims > 0 && (!std::isfinite(ball_vel) || ball_vel <= 0.0f || std::fpclassify(ball_vel) != FP_NORMAL))
+            throw std::invalid_argument("batch ball_vel must be a positive normal float32 value");
         const bool requested_batch = concurrent_sims > 0;
         this->concurrent_sims = std::max(1, concurrent_sims);
         const std::uint64_t value = seed ? *seed : std::random_device{}();
@@ -86,7 +88,8 @@ namespace pong {
     };
 
     StepResult Game::step(Move player_one_move, Move player_two_move, float delta_time) {
-        if (is_batch()) throw std::logic_error("Use step(actions, delta_time) for batched games");
+        if (is_batch() && simulations.size() != 1) throw std::logic_error("Use step(actions, delta_time) for batched games");
+        if (is_batch()) return simulations.front().step(player_one_move, player_two_move, delta_time);
         if (game_over) {
             reset();
         }
@@ -107,6 +110,7 @@ namespace pong {
         unsigned requested = num_threads > 0 ? static_cast<unsigned>(num_threads) : 1u;
         if (num_threads == 0 && simulations.size() >= 512) requested = 6;
         if (num_threads == 0 && simulations.size() >= 2048) requested = 8;
+        if (num_threads == 0 && simulations.size() >= 4096) requested = 12;
         const unsigned workers = std::min<unsigned>(std::max(1u, requested), simulations.size());
         auto run = [&](std::size_t begin, std::size_t end) {
             for (std::size_t i = begin; i < end; ++i) {
