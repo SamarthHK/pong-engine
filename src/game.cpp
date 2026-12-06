@@ -8,6 +8,7 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
+#include <thread>
 
 using namespace pong::state_files;
 
@@ -61,15 +62,35 @@ namespace pong {
             throw std::invalid_argument("invalid batch actions or delta_time");
         for (int move : actions) if (move < -1 || move > 1) throw std::invalid_argument("moves must be -1, 0, or 1");
         BatchResult result;
-        result.states.reserve(simulations.size());
-        for (std::size_t i = 0; i < simulations.size(); ++i) {
-            auto& game = simulations[i];
-            if (game.game_over) {
-                result.terminal_indices.push_back(static_cast<int>(i));
-                result.terminal_states.push_back(game.state(0));
-                game.reset();
+        result.states.resize(simulations.size());
+        std::vector<unsigned char> terminal(simulations.size());
+        std::vector<StepResult> final_states(simulations.size());
+        const unsigned requested = num_threads > 0 ? static_cast<unsigned>(num_threads) : std::thread::hardware_concurrency();
+        const unsigned workers = std::min<unsigned>(std::max(1u, requested), simulations.size());
+        auto run = [&](std::size_t begin, std::size_t end) {
+            for (std::size_t i = begin; i < end; ++i) {
+                auto& game = simulations[i];
+                if (game.game_over) {
+                    terminal[i] = 1;
+                    final_states[i] = game.state(0);
+                    game.reset();
+                }
+                result.states[i] = game.step(static_cast<Move>(actions[2*i]), static_cast<Move>(actions[2*i+1]), delta_time);
             }
-            result.states.push_back(game.step(static_cast<Move>(actions[2*i]), static_cast<Move>(actions[2*i+1]), delta_time));
+        };
+        if (workers < 2) run(0, simulations.size());
+        else {
+            std::vector<std::thread> pool;
+            for (unsigned w = 0; w < workers; ++w) {
+                const std::size_t begin = simulations.size() * w / workers;
+                const std::size_t end = simulations.size() * (w + 1) / workers;
+                pool.emplace_back(run, begin, end);
+            }
+            for (auto& worker : pool) worker.join();
+        }
+        for (std::size_t i = 0; i < terminal.size(); ++i) if (terminal[i]) {
+            result.terminal_indices.push_back(static_cast<int>(i));
+            result.terminal_states.push_back(final_states[i]);
         }
         return result;
     }

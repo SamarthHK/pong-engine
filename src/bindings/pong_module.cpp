@@ -43,7 +43,7 @@ PYBIND11_MODULE(pong_module, m) {
              py::arg("ball_accel") = 1.05f,
              py::arg("ball_vel") = 170.0f,
              py::arg("seed") = py::none(), py::arg("row") = 0, py::arg("count") = 1,
-             py::arg("concurrent_sims") = 1, py::arg("num_threads") = 1)
+             py::arg("concurrent_sims") = 1, py::arg("num_threads") = 0)
         .def("step", static_cast<pong::StepResult (pong::Game::*)(pong::Move,pong::Move,float)>(&pong::Game::step),
              py::arg("player_one_move"),
              py::arg("player_two_move"),

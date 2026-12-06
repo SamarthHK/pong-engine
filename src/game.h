@@ -45,7 +45,7 @@ namespace pong {
         struct BatchResult { std::vector<StepResult> states, terminal_states; std::vector<int> terminal_indices; };
         BatchResult step(const std::vector<int>& actions, float delta_time);
         int concurrent_sims = 1;
-        int num_threads = 1;
+        int num_threads = 0;
         std::vector<Game> simulations;
         bool is_batch() const { return !simulations.empty(); }
         static constexpr unsigned serve_slots = 1u << 20;
