@@ -8,6 +8,10 @@
 #include "./state_files/umbrella_header.h"
 #include "./move.h"
 #include "state_files/wall.h"
+#include <cstdint>
+#include <optional>
+#include <random>
+#include <vector>
 
 using namespace pong::state_files;
 
@@ -34,17 +38,27 @@ namespace pong {
         BallData ball;
         PlayerData player_one, player_two;
         bool game_over = false;
-        Game(int ball_radius = 5, int player_width = 10, int player_height = 40, int field_width = 120, int field_height = 80, int player_offset = 30, float player_accel = 3, float player_top_speed = 10, float ball_accel = 1.05, float ball_vel = 10);
+        Game(int ball_radius = 5, int player_width = 10, int player_height = 40, int field_width = 120, int field_height = 80, int player_offset = 30, float player_accel = 3, float player_top_speed = 10, float ball_accel = 1.05, float ball_vel = 10,
+             std::optional<std::uint64_t> seed = {}, unsigned row = 0, unsigned count = 1);
         StepResult step(Move player_one_move, Move player_two_move, float delta_time);
+        static constexpr unsigned serve_slots = 1u << 20;
+        StepResult reset();
     private:
         Box field_walls, p1_walls, p2_walls;
-        Wall* walls[12] = {&field_walls.left_wall, &field_walls.right_wall, &field_walls.top_wall, &field_walls.bottom_wall, &p1_walls.left_wall, &p1_walls.right_wall, &p1_walls.top_wall, &p1_walls.bottom_wall, &p2_walls.left_wall, &p2_walls.right_wall, &p2_walls.top_wall, &p2_walls.bottom_wall};
-        float distance[12];
         int winner = 0;
         PhysicsData physics;
-        void reset();
-        void move_ball(float delta_time);
+        std::minstd_rand random;
+        unsigned row, count;
+        StepResult state(int ball_contact) const;
+        int move_ball(float delta_time);
         void move_player(PlayerData &player,Box &walls, Move move, float delta_time);
+    };
+
+    class Batch {
+    public:
+        std::vector<Game> games;
+        explicit Batch(unsigned count, std::uint64_t seed = 0);
+        std::vector<StepResult> step(const std::vector<int>& actions, float delta_time);
     };
 }
 

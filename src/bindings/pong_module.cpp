@@ -2,6 +2,7 @@
 // Created by munna-01 on 10/22/26.
 //
 #include <pybind11/pybind11.h>
+#include <pybind11/numpy.h>
 #include "game.h"
 
 namespace py = pybind11;
@@ -44,4 +45,18 @@ PYBIND11_MODULE(pong_module, m) {
              py::arg("player_one_move"),
              py::arg("player_two_move"),
              py::arg("delta_time"));
+    py::class_<pong::Batch>(m, "Batch")
+        .def(py::init<unsigned, std::uint64_t>(), py::arg("concurrent_sims"), py::arg("seed") = 0)
+        .def("step", [](pong::Batch& batch, py::array_t<int, py::array::c_style | py::array::forcecast> actions, float dt) {
+            auto info = actions.request();
+            if (info.ndim != 2 || info.shape[0] != static_cast<py::ssize_t>(batch.games.size()) || info.shape[1] != 2)
+                throw py::value_error("actions must have shape (concurrent_sims, 2)");
+            std::vector<int> values(static_cast<int*>(info.ptr), static_cast<int*>(info.ptr) + info.size);
+            std::vector<pong::StepResult> results;
+            { py::gil_scoped_release release; results = batch.step(values, dt); }
+            py::array_t<float> states({static_cast<py::ssize_t>(results.size()), py::ssize_t(13)});
+            auto out = states.mutable_unchecked<2>();
+            for (py::ssize_t i=0;i<out.shape(0);++i) { const auto& s=results[i]; float row[]={s.ball_x,s.ball_y,s.ball_x_vel,s.ball_y_vel,s.player_one_x,s.player_one_y,s.player_one_y_vel,s.player_two_x,s.player_two_y,s.player_two_y_vel,float(s.ball_contact),float(s.winner),float(s.game_over)}; for(int j=0;j<13;++j) out(i,j)=row[j]; }
+            return states;
+        });
 }

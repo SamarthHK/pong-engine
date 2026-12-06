@@ -6,15 +6,19 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
-#include <ctime>
-#include <iostream>
+#include <numbers>
+#include <stdexcept>
 
 using namespace pong::state_files;
 
 namespace pong {
     Game::Game(int ball_radius, int player_width, int player_height, int field_width, int field_height, int player_offset,
-             float player_accel, float player_top_speed, float ball_accel, float ball_vel) {
+             float player_accel, float player_top_speed, float ball_accel, float ball_vel,
+             std::optional<std::uint64_t> seed, unsigned row, unsigned count)
+        : row(row), count(count) {
+        const std::uint64_t value = seed ? *seed : std::random_device{}();
+        std::seed_seq source{static_cast<unsigned>(value), static_cast<unsigned>(value >> 32), row};
+        random.seed(source);
         ball.radius = ball_radius;
         ball.vel = ball_vel;
 
@@ -40,26 +44,12 @@ namespace pong {
             reset();
         }
 
-        const float previous_ball_x_vel = ball.x_vel;
-        const float previous_ball_y_vel = ball.y_vel;
+        move_player(player_one, p1_walls, player_one_move, delta_time);
+        move_player(player_two, p2_walls, player_two_move, delta_time);
+        return state(move_ball(delta_time));
+    }
 
-        move_player(player_one, p1_walls, player_one_move,delta_time);
-        move_player(player_two, p2_walls, player_two_move,delta_time);
-        move_ball(delta_time);
-
-        const float field_midpoint = field.field_width / 2.0f;
-        int ball_contact = 0;
-        const bool x_vel_flipped = previous_ball_x_vel != 0.0f && ball.x_vel != 0.0f &&
-                                  ((previous_ball_x_vel > 0.0f && ball.x_vel < 0.0f) ||
-                                   (previous_ball_x_vel < 0.0f && ball.x_vel > 0.0f));
-        if (x_vel_flipped) {
-            if (ball.x < field_midpoint) {
-                ball_contact = 1;
-            } else if (ball.x > field_midpoint) {
-                ball_contact = 2;
-            }
-        }
-
+    StepResult Game::state(int ball_contact) const {
         return StepResult{
             ball.x,
             ball.y,
@@ -77,29 +67,30 @@ namespace pong {
         };
     }
 
-    void Game::reset() {
-        std::srand(static_cast<unsigned int>(std::time(nullptr)));
-        //Assigning random initial velocity to the ball with a random direction keeping magnitude of velocity constant
-        const float rand_x = static_cast<float>(std::rand() % 100 + 100)/200.0f;
-        const float rand_y = static_cast<float>(std::rand() % 200)/200.0f;
-        const float raw_length = std::sqrt(rand_x * rand_x + rand_y * rand_y);
-        const float ratio = ball.vel / raw_length;
-        ball.x_vel = ratio * rand_x;
-        ball.y_vel = ratio * rand_y;
-
+    StepResult Game::reset() {
+        if (count > 1) {
+            // Interleaved slots give each row its own angles across the serve range.
+            const unsigned last = (serve_slots - 1 - row) / count;
+            const unsigned slot = row + count * std::uniform_int_distribution<unsigned>(0, last)(random);
+            const double angle = (slot + 0.5) * (std::atan2(199.0, 100.0) / serve_slots);
+            ball.x_vel = static_cast<float>(ball.vel * std::cos(angle));
+            ball.y_vel = static_cast<float>(ball.vel * std::sin(angle));
+        } else {
+            const float x = std::uniform_int_distribution<int>(100, 199)(random) / 200.0f;
+            const float y = std::uniform_int_distribution<int>(0, 199)(random) / 200.0f;
+            const float scale = ball.vel / std::sqrt(x * x + y * y);
+            ball.x_vel = scale * x;
+            ball.y_vel = scale * y;
+        }
+        const int quadrant = std::uniform_int_distribution<int>(0, 3)(random);
+        if (quadrant & 1) {
+            ball.x_vel = -ball.x_vel;
+        }
+        if (quadrant & 2) {
+            ball.y_vel = -ball.y_vel;
+        }
         ball.x = field.field_width / 2.0f;
         ball.y = field.field_height / 2.0f;
-
-        //assigning random direction to the ball velocity, one of 4 quadrants, by randomly flipping the signs of x_vel and y_vel
-        const int rand_dir = std::rand() % 4;
-        if (rand_dir == 1) {
-            ball.x_vel *= -1;
-        }else if (rand_dir == 2) {
-            ball.y_vel *= -1;
-        }else if (rand_dir == 3) {
-            ball.x_vel *= -1;
-            ball.y_vel *= -1;
-        }
 
         player_one.x = field.player_offset;
         player_one.y = (field.field_height - player_one.height) / 2.0f;
@@ -114,9 +105,16 @@ namespace pong {
         field_walls.assign_box_walls(0, 0, field.field_width, field.field_height, false);
         p1_walls.assign_box_walls(player_one.x, player_one.y, player_one.width, player_one.height, false);
         p2_walls.assign_box_walls(player_two.x, player_two.y, player_two.width, player_two.height, false);
+        return state(0);
     }
 
-    void Game::move_ball(float delta_time) {
+    int Game::move_ball(float delta_time) {
+        const Wall* walls[] = {
+            &field_walls.left_wall, &field_walls.right_wall, &field_walls.top_wall, &field_walls.bottom_wall,
+            &p1_walls.left_wall, &p1_walls.right_wall, &p1_walls.top_wall, &p1_walls.bottom_wall,
+            &p2_walls.left_wall, &p2_walls.right_wall, &p2_walls.top_wall, &p2_walls.bottom_wall
+        };
+        int contact = 0;
         auto assign_round_winner = [this](const Wall* wall) {
             if (wall == &field_walls.left_wall) {
                 winner = 2;
@@ -145,10 +143,9 @@ namespace pong {
             float collision_time = remaining_time;
             float target_position = 0.0f;
 
-            for (const auto* wall : walls) {
-                if (!wall) {
-                    continue;
-                }
+            unsigned hit_index = 0;
+            for (unsigned index = 0; index < 12; ++index) {
+                const auto* wall = walls[index];
 
                 const float min_x = std::min(wall->x1, wall->x2);
                 const float max_x = std::max(wall->x1, wall->x2);
@@ -163,6 +160,7 @@ namespace pong {
                             if (y_at_hit + ball.radius >= min_y && y_at_hit - ball.radius <= max_y) {
                                 collision_time = t_hit;
                                 hit_wall = wall;
+                                hit_index = index;
                                 hit_vertical = true;
                                 target_position = wall->x1 - ball.radius;
                             }
@@ -175,6 +173,7 @@ namespace pong {
                             if (y_at_hit + ball.radius >= min_y && y_at_hit - ball.radius <= max_y) {
                                 collision_time = t_hit;
                                 hit_wall = wall;
+                                hit_index = index;
                                 hit_vertical = true;
                                 target_position = wall->x1 + ball.radius;
                             }
@@ -189,6 +188,7 @@ namespace pong {
                             if (x_at_hit + ball.radius >= min_x && x_at_hit - ball.radius <= max_x) {
                                 collision_time = t_hit;
                                 hit_wall = wall;
+                                hit_index = index;
                                 hit_vertical = false;
                                 target_position = wall->y1 - ball.radius;
                             }
@@ -201,6 +201,7 @@ namespace pong {
                             if (x_at_hit + ball.radius >= min_x && x_at_hit - ball.radius <= max_x) {
                                 collision_time = t_hit;
                                 hit_wall = wall;
+                                hit_index = index;
                                 hit_vertical = false;
                                 target_position = wall->y1 + ball.radius;
                             }
@@ -212,12 +213,12 @@ namespace pong {
             if (hit_wall == nullptr) {
                 ball.x = next_ball_x;
                 ball.y = next_ball_y;
-                return;
+                return contact;
             }
 
             assign_round_winner(hit_wall);
             if (game_over) {
-                return;
+                return contact;
             }
 
             ball.x = old_ball_x + ball.x_vel * collision_time;
@@ -234,13 +235,32 @@ namespace pong {
                 ball.y_vel *= physics.ball_accel;
             }
 
+            if (hit_index >= 4) {
+                contact = hit_index < 8 ? 1 : 2;
+            }
+            constexpr float max_angle = std::numbers::pi_v<float> / 18.0f;
+            const float angle = std::uniform_real_distribution<float>(-max_angle, max_angle)(random);
+            const float cosine = std::cos(angle);
+            float sine = std::sin(angle);
+            const float normal = hit_vertical ? ball.x_vel : ball.y_vel;
+            const float rotated_normal = hit_vertical
+                ? ball.x_vel * cosine - ball.y_vel * sine
+                : ball.x_vel * sine + ball.y_vel * cosine;
+            if (rotated_normal == 0.0f || std::signbit(rotated_normal) != std::signbit(normal)) {
+                sine = -sine;
+            }
+            const float rotated_x = ball.x_vel * cosine - ball.y_vel * sine;
+            ball.y_vel = ball.x_vel * sine + ball.y_vel * cosine;
+            ball.x_vel = rotated_x;
+
             ++collisions;
             const float previous_remaining_time = remaining_time;
             remaining_time -= collision_time;
             if (remaining_time <= 1e-6f || remaining_time >= previous_remaining_time) {
-                return;
+                return contact;
             }
         }
+        return contact;
     }
 
     void Game::move_player(PlayerData &player,Box &walls, Move move, float delta_time) {
@@ -261,5 +281,26 @@ namespace pong {
         }
 
         walls.assign_box_walls(player.x, player.y, player.width, player.height, false);
+    }
+
+    Batch::Batch(unsigned count, std::uint64_t seed) {
+        if (!count || count > Game::serve_slots) throw std::invalid_argument("invalid concurrent_sims");
+        games.reserve(count);
+        for (unsigned row = 0; row < count; ++row)
+            games.emplace_back(10, 10, 100, 640, 480, 80, 2000.0f, 500.0f, 1.05f, 170.0f, seed, row, count);
+    }
+
+    std::vector<StepResult> Batch::step(const std::vector<int>& actions, float delta_time) {
+        if (actions.size() != games.size() * 2 || !std::isfinite(delta_time) || delta_time < 0)
+            throw std::invalid_argument("actions must have shape (concurrent_sims, 2) and delta_time must be nonnegative");
+        std::vector<StepResult> result;
+        result.reserve(games.size());
+        for (std::size_t i = 0; i < games.size(); ++i) {
+            if (actions[2*i] < -1 || actions[2*i] > 1 || actions[2*i+1] < -1 || actions[2*i+1] > 1)
+                throw std::invalid_argument("moves must be -1, 0, or 1");
+        }
+        for (std::size_t i = 0; i < games.size(); ++i)
+            result.push_back(games[i].step(static_cast<Move>(actions[2*i]), static_cast<Move>(actions[2*i+1]), delta_time));
+        return result;
     }
 }
