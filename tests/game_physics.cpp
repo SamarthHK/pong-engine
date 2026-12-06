@@ -1,12 +1,16 @@
 #include "game.h"
 
-#include <cassert>
 #include <cmath>
 #include <numbers>
+#include <stdexcept>
 
 namespace {
 float angle_difference(float first, float second) {
     return std::abs(std::remainder(first - second, 2.0f * std::numbers::pi_v<float>));
+}
+
+void require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
 }
 
 void verify_top_wall_bounce() {
@@ -17,10 +21,11 @@ void verify_top_wall_bounce() {
     game.ball.y_vel = -10.0f;
 
     const auto result = game.step(pong::Move::NONE, pong::Move::NONE, 0.001f);
-    assert(result.ball_y_vel > 0.0f);
-    assert(std::abs(std::hypot(result.ball_x_vel, result.ball_y_vel) - 10.5f) < 1e-4f);
-    assert(angle_difference(std::atan2(result.ball_y_vel, result.ball_x_vel), std::numbers::pi_v<float> / 2.0f)
-        <= std::numbers::pi_v<float> / 18.0f + 1e-4f);
+    require(result.ball_y_vel > 0.0f, "wall bounce must leave the wall");
+    require(std::abs(std::hypot(result.ball_x_vel, result.ball_y_vel) - 10.5f) < 1e-4f,
+        "wall bounce must preserve post-acceleration speed");
+    require(angle_difference(std::atan2(result.ball_y_vel, result.ball_x_vel), std::numbers::pi_v<float> / 2.0f)
+        <= std::numbers::pi_v<float> / 18.0f + 1e-4f, "wall bounce angle exceeds ten degrees");
 }
 
 void verify_paddle_bounce() {
@@ -30,11 +35,12 @@ void verify_paddle_bounce() {
     game.ball.x_vel = -10.0f;
     game.ball.y_vel = 0.0f;
 
-    const auto result = game.step(pong::Move::NONE, pong::Move::NONE, 0.002f);
-    assert(result.ball_x_vel > 0.0f);
-    assert(std::abs(std::hypot(result.ball_x_vel, result.ball_y_vel) - 10.0f) < 1e-4f);
-    assert(angle_difference(std::atan2(result.ball_y_vel, result.ball_x_vel), 0.0f)
-        <= std::numbers::pi_v<float> / 18.0f + 1e-4f);
+    const auto result = game.step(pong::Move::NONE, pong::Move::NONE, 0.102f);
+    require(result.ball_x_vel > 0.0f, "paddle bounce must leave the paddle");
+    require(std::abs(std::hypot(result.ball_x_vel, result.ball_y_vel) - 10.0f) < 1e-4f,
+        "paddle bounce must preserve post-acceleration speed");
+    require(angle_difference(std::atan2(result.ball_y_vel, result.ball_x_vel), 0.0f)
+        <= std::numbers::pi_v<float> / 18.0f + 1e-4f, "paddle bounce angle exceeds ten degrees");
 }
 }
 
