@@ -60,15 +60,13 @@ axes[0].set_ylabel("Milliseconds per step, median (shade to p95)")
 axes[1].set_ylabel("Game steps per second")
 for size in SIZES:
     points = [row for row in rows if row[0] == size]
+    for previous, current in zip(points, points[1:]):
+        if current[4] < previous[4]:
+            axes[1].scatter(size, current[4], marker="v", color="black", s=24, zorder=5)
     best = max(row[4] for row in points)
-    fastest_threads = max(points, key=lambda row: row[4])[1]
-    one_thread = next(row[4] for row in points if row[1] == 1)
-    nearest_lower = max((row for row in rows if row[0] < size), key=lambda row: row[0], default=None)
-    previous_best = max((row[4] for row in rows if nearest_lower and row[0] == nearest_lower[0]), default=0)
-    if best <= previous_best:
-        axes[1].annotate("throughput falls", (size, best), xytext=(4, 8), textcoords="offset points", fontsize=7)
-    elif fastest_threads > 1 and best < one_thread * 1.05:
-        axes[1].annotate("more threads stop helping", (size, best), xytext=(4, 8), textcoords="offset points", fontsize=7)
+    previous_size_best = max((row[4] for row in rows if row[0] == size // 2), default=None)
+    if previous_size_best is not None and best < previous_size_best:
+        axes[1].scatter(size, best, marker="x", color="red", s=32, zorder=6)
 axes[1].legend()
 fig.tight_layout()
 fig.savefig(ROOT / "batch_performance.png", dpi=160)
