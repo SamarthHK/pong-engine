@@ -51,6 +51,25 @@ class BatchApiTests(unittest.TestCase):
         zeros = np.zeros((2, 2), dtype=np.int8)
         np.testing.assert_array_equal(game.step(zeros, 1 / 60)[0], untouched.step(zeros, 1 / 60)[0])
 
+    def test_invalid_timesteps_leave_batch_state_unchanged(self):
+        game = pong_module.Game(concurrent_sims=3, seed=123)
+        untouched = pong_module.Game(concurrent_sims=3, seed=123)
+        actions = np.zeros((3, 2), dtype=np.int8)
+        for timestep in (-1.0, float("nan"), float("inf")):
+            with self.subTest(timestep=timestep), self.assertRaises(ValueError):
+                game.step(actions, timestep)
+        np.testing.assert_array_equal(game.step(actions, 1 / 60)[0], untouched.step(actions, 1 / 60)[0])
+
+    def test_returned_states_are_owned_and_stable(self):
+        game = pong_module.Game(concurrent_sims=4, seed=321)
+        actions = np.zeros((4, 2), dtype=np.int8)
+        first = game.step(actions, 1 / 60)[0]
+        snapshot = first.copy()
+        second = game.step(actions, 1 / 60)[0]
+        self.assertTrue(first.flags.owndata)
+        self.assertTrue(second.flags.owndata)
+        np.testing.assert_array_equal(first, snapshot)
+
     def test_batch_requires_positive_normal_launch_speed(self):
         for speed in (0.0, -1.0, float("nan"), float("inf"), 1e-40):
             with self.subTest(speed=speed), self.assertRaises(ValueError):
