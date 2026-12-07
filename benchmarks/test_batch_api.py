@@ -6,6 +6,12 @@ import pong_module
 import math
 
 
+def launch_angles(states):
+    x = np.abs(states[:, 2].astype(np.float64))
+    y = np.abs(states[:, 3].astype(np.float64))
+    return np.arctan2(y, x)
+
+
 class BatchApiTests(unittest.TestCase):
     def test_explicit_single_sim_uses_array_api(self):
         game = pong_module.Game(concurrent_sims=1, seed=11)
@@ -34,15 +40,41 @@ class BatchApiTests(unittest.TestCase):
             with self.subTest(count=count), self.assertRaises(ValueError):
                 pong_module.Game(concurrent_sims=count)
 
-    def test_seeded_starting_states_are_distinct_and_repeatable(self):
-        actions = np.zeros((64, 2), dtype=np.int8)
-        first = pong_module.Game(concurrent_sims=64, seed=42, num_threads=1).step(actions, 0)[0]
-        second = pong_module.Game(concurrent_sims=64, seed=42, num_threads=6).step(actions, 0)[0]
-        self.assertEqual(first.shape, (64, 13))
-        self.assertEqual(np.unique(first, axis=0).shape[0], 64)
-        angles = np.unique(np.round(np.arctan2(first[:, 3], np.abs(first[:, 2])), 7))
-        self.assertEqual(angles.size, 64)
-        np.testing.assert_array_equal(first, second)
+    def test_seeded_serves_stay_distinct_across_resets(self):
+        for seed in (0, 42, 2**64 - 1):
+            for size in (2, 17, 64, 1023, 4096):
+                with self.subTest(seed=seed, size=size):
+                    game = pong_module.Game(concurrent_sims=size, num_threads=1, seed=seed, ball_vel=10000)
+                    actions = np.zeros((size, 2), dtype=np.int8)
+                    states, indices, terminal = game.step(actions, 0)
+                    self.assertIsNone(indices)
+                    self.assertEqual(terminal.shape, (0, 13))
+                    self.assertEqual(np.unique(states, axis=0).shape[0], size)
+                    latest_angles = launch_angles(states)
+                    self.assertEqual(np.unique(latest_angles).size, size)
+
+                    saw_simultaneous = saw_staggered = False
+                    for timestep in (1.0,) + (0.04,) * 8:
+                        states, indices, terminal = game.step(actions, timestep)
+                        if indices is None:
+                            continue
+                        self.assertTrue(np.all(terminal[:, -1] == 1))
+                        self.assertTrue(np.all(states[indices, -1] == 0))
+                        latest_angles[indices] = launch_angles(states[indices])
+                        self.assertEqual(np.unique(latest_angles).size, size)
+                        saw_simultaneous |= len(indices) == size
+                        saw_staggered |= len(indices) < size
+                    self.assertTrue(saw_simultaneous)
+                    self.assertTrue(saw_staggered)
+
+    def test_batch_size_limit_has_distinct_launch_angles(self):
+        size = 2**20
+        game = pong_module.Game(concurrent_sims=size, num_threads=1, seed=42)
+        states, indices, terminal = game.step(np.zeros((size, 2), dtype=np.int8), 0)
+        self.assertEqual(states.shape, (size, 13))
+        self.assertIsNone(indices)
+        self.assertEqual(terminal.shape, (0, 13))
+        self.assertEqual(np.unique(launch_angles(states)).size, size)
 
     def test_bad_actions_do_not_step(self):
         game = pong_module.Game(concurrent_sims=2, seed=5)
@@ -130,6 +162,34 @@ class BatchApiTests(unittest.TestCase):
             b = parallel.step(actions, 1 / 60)
             np.testing.assert_array_equal(a[0], b[0])
             self.assertEqual(np.unique(a[0], axis=0).shape[0], 32)
+
+    def test_mixed_actions_and_terminal_outputs_match_at_every_thread_count(self):
+        counts = (1, 2, 4, 6, 8, 12)
+        for size in (17, 1023, 4096):
+            with self.subTest(size=size):
+                rng = np.random.default_rng(902)
+                games = [
+                    pong_module.Game(concurrent_sims=size, num_threads=count, seed=901, ball_vel=10000)
+                    for count in counts
+                ]
+                saw_simultaneous = saw_staggered = False
+                for timestep in (0.0, 1.0, 0.1, 0.25, 1.0):
+                    actions = rng.integers(-1, 2, (size, 2), dtype=np.int8)
+                    states, indices, terminal = games[0].step(actions, timestep)
+                    if indices is not None:
+                        saw_simultaneous |= len(indices) == size
+                        saw_staggered |= len(indices) < size
+                    for count, game in zip(counts[1:], games[1:], strict=True):
+                        with self.subTest(threads=count, timestep=timestep):
+                            comparison_states, comparison_indices, comparison_terminal = game.step(actions, timestep)
+                            np.testing.assert_array_equal(comparison_states, states)
+                            if indices is None:
+                                self.assertIsNone(comparison_indices)
+                            else:
+                                np.testing.assert_array_equal(comparison_indices, indices)
+                            np.testing.assert_array_equal(comparison_terminal, terminal)
+                self.assertTrue(saw_simultaneous)
+                self.assertTrue(saw_staggered)
 
     def test_single_game_scalar_api(self):
         game = pong_module.Game(seed=42)
