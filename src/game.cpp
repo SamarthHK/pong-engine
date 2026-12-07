@@ -235,6 +235,9 @@ namespace pong {
             float collision_time = remaining_time;
             float target_position = 0.0f;
 
+            const auto is_earlier_hit = [&](float time) {
+                return time >= 0.0f && time <= remaining_time && (!hit_wall || time < collision_time);
+            };
             unsigned hit_index = 0;
             for (unsigned index = 0; index < 12; ++index) {
                 const auto* wall = walls[index];
@@ -247,7 +250,7 @@ namespace pong {
                 if (wall->orientation == WallOrientation::Vertical) {
                     if (ball.x_vel > 0.0f) {
                         float t_hit = (wall->x1 - ball.radius - old_ball_x) / ball.x_vel;
-                        if (t_hit >= 0.0f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
+                        if (is_earlier_hit(t_hit)) {
                             const float y_at_hit = old_ball_y + ball.y_vel * t_hit;
                             if (y_at_hit + ball.radius >= min_y && y_at_hit - ball.radius <= max_y) {
                                 collision_time = t_hit;
@@ -260,7 +263,7 @@ namespace pong {
                     }
                     else if (ball.x_vel < 0.0f) {
                         float t_hit = (wall->x1 + ball.radius - old_ball_x) / ball.x_vel;
-                        if (t_hit >= 0.0f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
+                        if (is_earlier_hit(t_hit)) {
                             const float y_at_hit = old_ball_y + ball.y_vel * t_hit;
                             if (y_at_hit + ball.radius >= min_y && y_at_hit - ball.radius <= max_y) {
                                 collision_time = t_hit;
@@ -275,7 +278,7 @@ namespace pong {
                 else {
                     if (ball.y_vel > 0.0f) {
                         float t_hit = (wall->y1 - ball.radius - old_ball_y) / ball.y_vel;
-                        if (t_hit >= 0.0f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
+                        if (is_earlier_hit(t_hit)) {
                             const float x_at_hit = old_ball_x + ball.x_vel * t_hit;
                             if (x_at_hit + ball.radius >= min_x && x_at_hit - ball.radius <= max_x) {
                                 collision_time = t_hit;
@@ -288,7 +291,7 @@ namespace pong {
                     }
                     else if (ball.y_vel < 0.0f) {
                         float t_hit = (wall->y1 + ball.radius - old_ball_y) / ball.y_vel;
-                        if (t_hit >= 0.0f && t_hit <= remaining_time + 1e-6f && t_hit < collision_time) {
+                        if (is_earlier_hit(t_hit)) {
                             const float x_at_hit = old_ball_x + ball.x_vel * t_hit;
                             if (x_at_hit + ball.radius >= min_x && x_at_hit - ball.radius <= max_x) {
                                 collision_time = t_hit;
@@ -308,21 +311,18 @@ namespace pong {
                 return contact;
             }
 
+            ball.x = hit_vertical ? target_position : old_ball_x + ball.x_vel * collision_time;
+            ball.y = hit_vertical ? old_ball_y + ball.y_vel * collision_time : target_position;
             assign_round_winner(hit_wall);
             if (game_over) {
                 return contact;
             }
 
-            ball.x = old_ball_x + ball.x_vel * collision_time;
-            ball.y = old_ball_y + ball.y_vel * collision_time;
-
             if (hit_vertical) {
-                ball.x = target_position;
                 ball.x_vel *= -1.0f;
                 ball.x_vel *= physics.ball_accel;
             }
             else {
-                ball.y = target_position;
                 ball.y_vel *= -1.0f;
                 ball.y_vel *= physics.ball_accel;
             }
@@ -346,11 +346,7 @@ namespace pong {
             ball.x_vel = rotated_x;
 
             ++collisions;
-            const float previous_remaining_time = remaining_time;
             remaining_time -= collision_time;
-            if (remaining_time <= 1e-6f || remaining_time >= previous_remaining_time) {
-                return contact;
-            }
         }
         return contact;
     }
