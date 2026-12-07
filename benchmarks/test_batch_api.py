@@ -20,6 +20,19 @@ class BatchApiTests(unittest.TestCase):
         actions = np.zeros((2, 2), dtype=np.int8)
         np.testing.assert_array_equal(automatic.step(actions, 0)[0], default.step(actions, 0)[0])
 
+    def test_constructor_and_step_arguments(self):
+        physics = (10, 10, 100, 640, 480, 80, 2000, 500, 1.05, 170)
+        game = pong_module.Game(*physics, seed=None, concurrent_sims=1, num_threads=None)
+        actions = np.zeros((1, 2), dtype=np.int8)
+        self.assertEqual(game.step(actions=actions, delta_time=0)[0].shape, (1, 13))
+        result = game.step(pong_module.Move.NONE, pong_module.Move.NONE, delta_time=0)
+        self.assertIsInstance(result, pong_module.StepResult)
+        with self.assertRaises(TypeError):
+            pong_module.Game(*physics, 7)
+        for count in (-1, 0, 2**20 + 1):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                pong_module.Game(concurrent_sims=count)
+
     def test_seeded_starting_states_are_distinct_and_repeatable(self):
         actions = np.zeros((64, 2), dtype=np.int8)
         first = pong_module.Game(concurrent_sims=64, seed=42, num_threads=1).step(actions, 0)[0]
@@ -55,10 +68,42 @@ class BatchApiTests(unittest.TestCase):
         game = pong_module.Game(concurrent_sims=3, seed=123)
         untouched = pong_module.Game(concurrent_sims=3, seed=123)
         actions = np.zeros((3, 2), dtype=np.int8)
-        for timestep in (-1.0, float("nan"), float("inf")):
+        for timestep in (-1.0, -1e-50, float("nan"), float("inf"), -float("inf"), 1e40):
             with self.subTest(timestep=timestep), self.assertRaises(ValueError):
                 game.step(actions, timestep)
         np.testing.assert_array_equal(game.step(actions, 1 / 60)[0], untouched.step(actions, 1 / 60)[0])
+
+    def test_scalar_invalid_timestep_leaves_state_unchanged(self):
+        game = pong_module.Game(seed=123)
+        untouched = pong_module.Game(seed=123)
+        moves = (pong_module.Move.UP, pong_module.Move.DOWN)
+        with self.assertRaises(ValueError):
+            game.step(*moves, -1e-50)
+        stepped = game.step(*moves, 1 / 60)
+        expected = untouched.step(*moves, 1 / 60)
+        self.assertEqual(
+            tuple(getattr(stepped, col) for col in pong_module.STATE_COLUMNS),
+            tuple(getattr(expected, col) for col in pong_module.STATE_COLUMNS),
+        )
+
+    def test_legacy_batch_validates_integer_moves_before_conversion(self):
+        game = pong_module.Batch(2, seed=45)
+        untouched = pong_module.Batch(2, seed=45)
+        for invalid in (
+            np.array([[0, 0], [0, 0.75]]),
+            np.array([[0, 0], [0, 2**32]], dtype=np.int64),
+            np.array([[0, 0], [0, 2**64 - 1]], dtype=np.uint64),
+        ):
+            with self.subTest(dtype=invalid.dtype), self.assertRaises((TypeError, ValueError)):
+                game.step(invalid, 0.1)
+        actions = [[-1, 0], [1, 0]]
+        with self.assertRaises(ValueError):
+            game.step(actions, -1e-50)
+        actual = game.step(actions=actions, delta_time=1 / 60)
+        expected = untouched.step(np.array(actions, dtype=np.int32), 1 / 60)
+        np.testing.assert_array_equal(actual, expected)
+        self.assertEqual(actual.dtype, np.float32)
+        self.assertTrue(actual.flags.owndata)
 
     def test_returned_states_are_owned_and_stable(self):
         game = pong_module.Game(concurrent_sims=4, seed=321)
@@ -94,6 +139,10 @@ class BatchApiTests(unittest.TestCase):
         game = pong_module.Game(concurrent_sims=4, seed=7, ball_vel=10000)
         states, indices, terminal = game.step(np.zeros((4, 2), dtype=np.int8), 1)
         self.assertIsNotNone(indices)
+        self.assertEqual(indices.dtype, np.intp)
+        self.assertTrue(indices.flags.owndata)
+        self.assertTrue(terminal.flags.owndata)
+        self.assertTrue(np.all(np.diff(indices) > 0))
         self.assertEqual(len(indices), terminal.shape[0])
         self.assertEqual(states.shape, (4, 13))
         self.assertTrue(np.all(terminal[:, 12] == 1))
