@@ -8,6 +8,10 @@ pybind11_add_module(pong_module
         src/game.cpp
 )
 target_include_directories(pong_module PRIVATE src)
+option(PONG_ENABLE_STEP_TEST_HOOKS "Enable the step latch for Python concurrency tests" OFF)
+if(PONG_ENABLE_STEP_TEST_HOOKS)
+    target_compile_definitions(pong_module PRIVATE PONG_ENABLE_STEP_TEST_HOOKS)
+endif()
 
 enable_testing()
 add_executable(pong_physics_test tests/game_physics.cpp src/game.cpp)

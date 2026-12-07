@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 
 import numpy as np
@@ -185,6 +186,62 @@ class BatchApiTests(unittest.TestCase):
         actual = math.atan2(bounced.ball_y_vel, bounced.ball_x_vel)
         difference = abs((actual - expected + math.pi) % (2 * math.pi) - math.pi)
         self.assertLessEqual(difference, math.radians(10) + 0.002)
+
+
+@unittest.skipUnless(hasattr(pong_module.Game, "_arm_step_pause"), "requires the native step test latch")
+class OverlappingStepTests(unittest.TestCase):
+    def assert_same_step_result(self, actual, expected):
+        if isinstance(expected, pong_module.StepResult):
+            for column in pong_module.STATE_COLUMNS:
+                self.assertEqual(getattr(actual, column), getattr(expected, column))
+        elif isinstance(expected, tuple):
+            for actual_part, expected_part in zip(actual, expected, strict=True):
+                if expected_part is None:
+                    self.assertIsNone(actual_part)
+                else:
+                    np.testing.assert_array_equal(actual_part, expected_part)
+        else:
+            np.testing.assert_array_equal(actual, expected)
+
+    def check_overlap(self, make_game, first_args, overlapping_args):
+        game = make_game()
+        reference = make_game()
+        independent = make_game()
+        game._arm_step_pause()
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            accepted = threads.submit(game.step, *first_args, 1 / 60)
+            try:
+                self.assertTrue(game._wait_for_step_pause())
+                with self.assertRaisesRegex(RuntimeError, "overlapping step"):
+                    game.step(*overlapping_args, 1 / 60)
+                concurrent = threads.submit(independent.step, *first_args, 1 / 60)
+                independent_result = concurrent.result(timeout=5)
+            finally:
+                game._resume_step()
+            actual = accepted.result(timeout=5)
+
+        expected = reference.step(*first_args, 1 / 60)
+        self.assert_same_step_result(actual, expected)
+        self.assert_same_step_result(independent_result, expected)
+        with self.assertRaises(ValueError):
+            game.step(*first_args, -1)
+        self.assert_same_step_result(game.step(*first_args, 1 / 60), reference.step(*first_args, 1 / 60))
+
+    def test_game_step_overloads_share_the_guard(self):
+        array_args = (np.zeros((1, 2), dtype=np.int8),)
+        scalar_args = (pong_module.Move.UP, pong_module.Move.DOWN)
+
+        def make_game():
+            return pong_module.Game(seed=42)
+
+        for first, overlapping in ((array_args, array_args), (array_args, scalar_args),
+                                   (scalar_args, array_args)):
+            with self.subTest(first_arity=len(first), overlapping_arity=len(overlapping)):
+                self.check_overlap(make_game, first, overlapping)
+
+    def test_legacy_batch_step_rejects_overlap(self):
+        actions = (np.zeros((2, 2), dtype=np.int32),)
+        self.check_overlap(lambda: pong_module.Batch(2, seed=42), actions, actions)
 
 
 if __name__ == "__main__":
