@@ -110,6 +110,15 @@ void verify_terminal_impact_and_fresh_serve() {
             "a finished row must return a fresh serve in the same step");
     }
 }
+
+void verify_measured_worker_thresholds() {
+    using pong::detail::default_worker_count;
+    require(default_worker_count(1) == 1 && default_worker_count(511) == 1, "small batches must use one thread");
+    require(default_worker_count(512) == 2 && default_worker_count(1023) == 2, "512-game threshold must use two threads");
+    require(default_worker_count(1024) == 6 && default_worker_count(2047) == 6, "1024-game threshold must use six threads");
+    require(default_worker_count(2048) == 8 && default_worker_count(4096) == 8, "2048-game threshold must use eight threads");
+    require(default_worker_count(pong::Game::serve_slots) == 8, "larger batches must use the last measured default");
+}
 }
 
 int main() {
@@ -118,4 +127,5 @@ int main() {
     verify_shallow_wall_bounce_stays_outward();
     verify_boundary_and_time_zero_bounces();
     verify_terminal_impact_and_fresh_serve();
+    verify_measured_worker_thresholds();
 }

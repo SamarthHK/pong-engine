@@ -8,6 +8,7 @@
 #include "./state_files/umbrella_header.h"
 #include "./move.h"
 #include "state_files/wall.h"
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <random>
@@ -17,6 +18,10 @@
 using namespace pong::state_files;
 
 namespace pong {
+    namespace detail {
+        unsigned default_worker_count(std::size_t batch_size);
+    }
+
     struct StepResult {
         float ball_x = 0;
         float ball_y = 0;

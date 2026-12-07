@@ -48,6 +48,15 @@ namespace pong {
         };
         WorkerPool& worker_pool() { static WorkerPool pool; return pool; }
     }
+
+    unsigned detail::default_worker_count(std::size_t batch_size) {
+        // Ryzen 7600X measurements, using the nearest lower measured batch size.
+        if (batch_size >= 2048) return 8;
+        if (batch_size >= 1024) return 6;
+        if (batch_size >= 512) return 2;
+        return 1;
+    }
+
     Game::Game(int ball_radius, int player_width, int player_height, int field_width, int field_height, int player_offset,
              float player_accel, float player_top_speed, float ball_accel, float ball_vel,
              std::optional<std::uint64_t> seed, unsigned row, unsigned count, int concurrent_sims, int num_threads)
@@ -107,11 +116,9 @@ namespace pong {
         result.states.resize(simulations.size());
         std::vector<unsigned char> terminal(simulations.size());
         std::vector<StepResult> final_states(simulations.size());
-        unsigned requested = num_threads > 0 ? static_cast<unsigned>(num_threads) : 1u;
-        if (num_threads == 0 && simulations.size() >= 512) requested = 6;
-        if (num_threads == 0 && simulations.size() >= 2048) requested = 8;
-        if (num_threads == 0 && simulations.size() >= 4096) requested = 12;
-        const unsigned workers = std::min<unsigned>(std::max(1u, requested), simulations.size());
+        const auto requested = num_threads > 0 ? static_cast<unsigned>(num_threads)
+                                               : detail::default_worker_count(simulations.size());
+        const unsigned workers = std::min<unsigned>(requested, simulations.size());
         auto run = [&](std::size_t begin, std::size_t end) {
             for (std::size_t i = begin; i < end; ++i) {
                 auto& game = simulations[i];
